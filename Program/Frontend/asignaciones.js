@@ -31,6 +31,24 @@ const CatalogoMensajes = {
   },
 };
 
+let catalogo = new Map();   // id -> { nombre, capacidadMaxima }
+
+async function cargarCatalogo() {
+  try {
+    const res = await fetch('consulta_catalogo.php');
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const d = await res.json();
+    catalogo = new Map(d.comedores.map(c => [c.id, c]));
+  } catch (e) {
+    console.error(e);   // la semana se muestra igual; solo faltaría la capacidad
+  }
+}
+
+function datosDeComedor(nombre) {
+  for (const c of catalogo.values()) if (c.nombre === nombre) return c;
+  return null;
+}
+
 // ─── Lectura del contrato (no decide estados, solo valida la forma) ──
 function leerResultado(data) {
   const problema = { estado: EstadoConsulta.PROBLEMA_DE_COMUNICACION, comedoresAsignados: [] };
@@ -46,9 +64,9 @@ function leerResultado(data) {
   // El backend envía "Miercoles" sin tilde; se normaliza para mostrarlo y compararlo con DIAS
   const lista = Array.isArray(data.comedoresAsignados)
     ? data.comedoresAsignados.map(c => c && {
-        ...c,
-        dia: c.dia === 'Miercoles' ? 'Miércoles' : c.dia,
-      })
+      ...c,
+      dia: c.dia === 'Miercoles' ? 'Miércoles' : c.dia,
+    })
     : null;
 
   const valida = Array.isArray(lista) && lista.length > 0 &&
@@ -101,9 +119,26 @@ function renderHorario(comedoresAsignados) {
     const hoy = dia === diaHoy;
     const fila = el('div', 'day-row' + (hoy ? ' today' : ''));
 
+    // clic: abre el modal con los datos guardados del catálogo
+    const abrir = () => {
+      const extra = datosDeComedor(nombreComedor);   // se busca al hacer clic, no al pintar
+      abrirDetalleComedor({
+        dia,
+        nombreComedor,
+        id: extra?.id,
+        capacidad: extra?.capacidadMaxima,
+      });
+    };
+    fila.tabIndex = 0;
+    fila.setAttribute('role', 'button');
+    fila.addEventListener('click', abrir);
+    fila.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); abrir(); }
+    });
+
     const izq = el('div', 'day-left');
     izq.append(el('span', 'day-dot' + (hoy ? ' today' : '')),
-               el('span', 'day-name' + (hoy ? ' today' : ''), dia));
+      el('span', 'day-name' + (hoy ? ' today' : ''), dia));
     if (hoy) izq.append(el('span', 'today-badge', 'Hoy'));
 
     const der = el('div', 'day-right');
@@ -113,6 +148,35 @@ function renderHorario(comedoresAsignados) {
     contenedor.append(fila);
   });
 }
+
+// ─── Detalle de comedor (modal) ──────────────────────────────────────
+function abrirDetalleComedor({ dia, nombreComedor, id, capacidad }) {
+  document.getElementById('modal-comedor-dia').textContent = dia;
+  document.getElementById('modal-comedor-nombre').textContent = nombreComedor;
+
+  // Solo se muestran los datos que el backend entrega
+  const idEl = document.getElementById('modal-comedor-id');
+  idEl.textContent = id != null ? 'ID: ' + id : '';
+  idEl.classList.toggle('hidden', id == null);
+
+  const capEl = document.getElementById('modal-comedor-capacidad');
+  capEl.textContent = capacidad != null ? capacidad + ' personas' : '';
+  capEl.parentElement.classList.toggle('hidden', capacidad == null);
+
+  document.getElementById('modal-detalle-overlay').classList.add('active');
+}
+
+function cerrarDetalleDirecto() {
+  document.getElementById('modal-detalle-overlay').classList.remove('active');
+}
+
+function cerrarDetalleComedor(e) {          // clic en el fondo
+  if (e.target.id === 'modal-detalle-overlay') cerrarDetalleDirecto();
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') cerrarDetalleDirecto();
+});
 
 // ─── PresentacionAsignaciones ────────────────────────────────────────
 function pintarResultado({ estado, comedoresAsignados }) {
@@ -144,4 +208,5 @@ function reintentar() {
 
 // ─── Init ────────────────────────────────────────────────────────────
 pintarUsuario();
+cargarCatalogo();   // en paralelo, no bloquea
 reintentar();

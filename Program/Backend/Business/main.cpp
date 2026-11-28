@@ -12,26 +12,18 @@ using namespace std;
   #define API __attribute__((visibility("default")))
 #endif
 
-// Un identificador por funcion; PHP/front lo leen en "id"
+// Identificador de la funcion que origina el mensaje; viaja en "id"
 enum Funcion : int {
-    FUNC_BUSCAR_PERIODO    = 1,   // buscar_periodo_vigente(p_fecha)
-    FUNC_BUSCAR_COMEDORES  = 2,   // buscar_comedores_asignados(p_id_estudiante, p_id_periodo)
-    FUNC_GUARDAR_COMEDORES = 3,   // guardar_comedores_asignados(p_id_estudiante, p_comedores, p_id_periodo)
-    FUNC_CONSULTAR         = 4,   // consulta completa de REQ-10
-    FUNC_LIBRE             = 9    // string/JSON arbitrario
+    FUNC_CONSULTAR = 4    // consulta completa de REQ-10
 };
 
 static const char *nombreFuncion(int f)
 {
     switch (f)
     {
-    case FUNC_BUSCAR_PERIODO:    return "BUSCAR_PERIODO_VIGENTE";
-    case FUNC_BUSCAR_COMEDORES:  return "BUSCAR_COMEDORES_ASIGNADOS";
-    case FUNC_GUARDAR_COMEDORES: return "GUARDAR_COMEDORES_ASIGNADOS";
-    case FUNC_CONSULTAR:         return "CONSULTAR_COMEDORES_ASIGNADOS";
-    case FUNC_LIBRE:             return "LIBRE";
+    case FUNC_CONSULTAR: return "CONSULTAR_COMEDORES_ASIGNADOS";
     }
-    return nullptr;
+    return "";
 }
 
 static string jsonEscape(const string &s)
@@ -57,9 +49,6 @@ static string jsonEscape(const string &s)
 
 static string str(const string &s) { return "\"" + jsonEscape(s) + "\""; }
 
-// Parametro entero opcional: valor < 0 -> null
-static string entOpc(int v) { return v < 0 ? string("null") : to_string(v); }
-
 static const char *nombreDia(DiaSemana d)
 {
     switch (d) {
@@ -83,24 +72,14 @@ static const char *nombreEstado(EstadoConsulta e)
     return "";
 }
 
-static bool pareceJson(const char *s)
+// Sobre comun: {"id":..,"fuente":"..","tipo":"json","datos":..}
+// "datos" debe ser JSON valido (lo arma quien llama).
+static string envolver(int funcion, const string &datosJson)
 {
-    if (!s) return false;
-    while (*s == ' ' || *s == '\t' || *s == '\n' || *s == '\r') ++s;
-    return *s == '{' || *s == '[';
-}
-
-// Sobre comun: {"id":..,"fuente":"..","tipo":"json|texto","datos":..}
-static string envolver(int funcion, const string &datos, bool crudo)
-{
-    const char *nombre = nombreFuncion(funcion);
-    string o = "{\"id\":" + to_string(funcion)
-             + ",\"fuente\":\"" + (nombre ? nombre : "") + "\""
-             + ",\"tipo\":\"" + (crudo ? "json" : "texto") + "\""
-             + ",\"datos\":";
-    o += crudo ? datos : str(datos);
-    o += "}";
-    return o;
+    return "{\"id\":" + to_string(funcion)
+         + ",\"fuente\":\"" + nombreFuncion(funcion) + "\""
+         + ",\"tipo\":\"json\""
+         + ",\"datos\":" + datosJson + "}";
 }
 
 static char *copiar(const string &s)
@@ -113,68 +92,9 @@ static char *copiar(const string &s)
 
 extern "C" {
 
-// ---------------- Solicitudes: una por funcion de la DB ----------------
-
-// -> {"fecha":"2026-11-28"} o {"fecha":null}
-API char *enviarBuscarPeriodoVigente(const char *fecha)
-{
-    try {
-        string d = string("{\"fecha\":") + (fecha ? str(fecha) : "null") + "}";
-        return copiar(envolver(FUNC_BUSCAR_PERIODO, d, true));
-    } catch (...) { return nullptr; }
-}
-
-// -> {"idEstudiante":7,"idPeriodo":2}
-API char *enviarBuscarComedoresAsignados(int idEstudiante, int idPeriodo)
-{
-    try {
-        string d = "{\"idEstudiante\":" + to_string(idEstudiante)
-                 + ",\"idPeriodo\":" + to_string(idPeriodo) + "}";
-        return copiar(envolver(FUNC_BUSCAR_COMEDORES, d, true));
-    } catch (...) { return nullptr; }
-}
-
-// comedores: ids Lunes..Viernes. idPeriodo < 0 -> null. La DB valida que sean 5.
-// -> {"idEstudiante":7,"comedores":[1,2,3,4,5],"idPeriodo":null}
-API char *enviarGuardarComedoresAsignados(int idEstudiante, const int *comedores, int n, int idPeriodo)
-{
-    if (!comedores || n < 0) return nullptr;
-    try {
-        string d = "{\"idEstudiante\":" + to_string(idEstudiante) + ",\"comedores\":[";
-        for (int i = 0; i < n; ++i)
-        {
-            if (i) d += ",";
-            d += to_string(comedores[i]);
-        }
-        d += "],\"idPeriodo\":" + entOpc(idPeriodo) + "}";
-        return copiar(envolver(FUNC_GUARDAR_COMEDORES, d, true));
-    } catch (...) { return nullptr; }
-}
-
-// ---------------- Respuesta (DB -> PHP -> front) ----------------
-// Incrusta el JSON del PHP ({"status":...,"queryResult":[...]}) con el id de origen.
-API char *enviarRespuesta(int funcion, const char *jsonDb)
-{
-    if (funcion < FUNC_BUSCAR_PERIODO || funcion > FUNC_GUARDAR_COMEDORES) return nullptr;
-    if (!pareceJson(jsonDb)) return nullptr;
-    try {
-        return copiar(envolver(funcion, jsonDb, true));
-    } catch (...) { return nullptr; }
-}
-
-// ---------------- Generica (JSON o string cualquiera) ----------------
-API char *imprimirContenido(int funcion, const char *contenido, int esJson)
-{
-    if (!contenido || !nombreFuncion(funcion)) return nullptr;
-    if (esJson && !pareceJson(contenido)) return nullptr;
-    try {
-        return copiar(envolver(funcion, contenido, esJson != 0));
-    } catch (...) { return nullptr; }
-}
-
-// ---------------- Consulta completa de REQ-10 ----------------
 // idEstudiante: id como texto. rutaScript: ruta ABSOLUTA de query-fetcher.php.
 // Los fallos de la DB no dan NULL: llegan como estado PROBLEMA_DE_COMUNICACION.
+// NULL solo si falta un argumento o falla la memoria. Liberar con liberarCadena().
 API char *consultarComedoresAsignados(const char *idEstudiante, const char *rutaScript)
 {
     if (!idEstudiante || !rutaScript) return nullptr;
@@ -194,7 +114,7 @@ API char *consultarComedoresAsignados(const char *idEstudiante, const char *ruta
                + "\",\"nombreComedor\":" + str(c.getNombreComedor()) + "}";
         }
         d += "]}";
-        return copiar(envolver(FUNC_CONSULTAR, d, true));
+        return copiar(envolver(FUNC_CONSULTAR, d));
     } catch (...) { return nullptr; }
 }
 
