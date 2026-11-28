@@ -1,9 +1,16 @@
 <?php
+    // Uso: php query-fetcher.php <funcion> [args...]
+    //   buscar_periodo_vigente
+    //   buscar_comedores_asignados <id_estudiante> <id_periodo>
+    //   guardar_comedores_asignados <id_estudiante> <c1> <c2> <c3> <c4> <c5> [id_periodo]
+
+    ini_set('display_errors', '0');   // un warning rompería el JSON que lee C++
+
     $host = '34.69.97.140';
     $port = '5432';
     $db   = 'g2-team-1-db';
     $user = 'g2_team_1_user';
-    $pass = 'einszweidreivierfunf';
+    $pass = 'einszweidreivierfunf';                       // no subir la contraseña real al repositorio
 
     $dsn = "pgsql:host=$host;port=$port;dbname=$db";
 
@@ -12,17 +19,72 @@
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
     ];
 
+    // Lista blanca: solo estas funciones se pueden ejecutar.
+    // 'args' son los tipos esperados a partir de argv[2]:
+    //   int = entero obligatorio, int_opc = entero opcional (ausente -> NULL)
+    //   lista5 = 5 enteros consecutivos, que se envían como un arreglo de PostgreSQL
+    $funciones = [
+        'buscar_periodo_vigente' => [
+            'sql'  => 'SELECT id_periodo, inicio, fin FROM public.buscar_periodo_vigente()',
+            'args' => [],
+        ],
+        'buscar_comedores_asignados' => [
+            'sql'  => 'SELECT dia, nombre_comedor FROM public.buscar_comedores_asignados(:est, :per)',
+            'args' => [':est' => 'int', ':per' => 'int'],
+        ],
+        'guardar_comedores_asignados' => [
+            'sql'  => 'SELECT public.guardar_comedores_asignados(:est, CAST(:com AS int[]), :per)',
+            'args' => [':est' => 'int', ':com' => 'lista5', ':per' => 'int_opc'],
+        ],
+    ];
+
+    function responder($respuesta) {
+        echo json_encode($respuesta);
+        exit(0);
+    }
+
+    function error($mensaje) {
+        responder(['status' => 'error', 'message' => $mensaje]);
+    }
+
+    $nombre = $argv[1] ?? '';
+    if (!isset($funciones[$nombre])) {
+        error('funcion no permitida');
+    }
+    $def = $funciones[$nombre];
+
+    // Validar y convertir los argumentos
+    $params = [];
+    $i = 2;
+    foreach ($def['args'] as $marca => $tipo) {
+        if ($tipo === 'lista5') {
+            $ids = [];
+            for ($k = 0; $k < 5; $k++, $i++) {
+                $v = filter_var($argv[$i] ?? null, FILTER_VALIDATE_INT);
+                if ($v === false) error("argumento invalido: $marca");
+                $ids[] = $v;
+            }
+            $params[$marca] = '{' . implode(',', $ids) . '}';
+            continue;
+        }
+
+        $raw = $argv[$i] ?? null;
+        $i++;
+        if ($tipo === 'int_opc' && ($raw === null || $raw === 'null')) {
+            $params[$marca] = null;      // la DB usa el periodo actual
+            continue;
+        }
+        $v = filter_var($raw, FILTER_VALIDATE_INT);
+        if ($v === false) error("argumento invalido: $marca");
+        $params[$marca] = $v;
+    }
+
     try {
         $pdo = new PDO($dsn, $user, $pass, $options);
-        $sql = "SELECT * FROM comedor";
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute();
+        $stmt = $pdo->prepare($def['sql']);
+        $stmt->execute($params);
         $results = $stmt->fetchAll(PDO::FETCH_ASSOC);
-        header('Content-Type: application/json');
-        $response = ['status' => 'success', 'queryResult' => $results];
-        echo json_encode($response);
+        responder(['status' => 'success', 'queryResult' => $results]);
     } catch (PDOException $e) {
-        header('Content-Type: application/json');
-        $response = ['status' => 'error', 'message' => $e->getMessage()];
-        echo json_encode($response);
+        error($e->getMessage());
     }
