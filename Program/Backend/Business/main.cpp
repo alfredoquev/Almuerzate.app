@@ -1,87 +1,123 @@
 #include <cstdlib>
-#include <cstdio>
 #include <cstring>
-#include <iostream>
+#include <cstdio>
 #include <string>
-#include <stdexcept>
 #include "clases.hpp"
 
 using namespace std;
 
-// ---------------------------------------------------------------------
-// Macro de exportacion: Windows (.dll) necesita __declspec(dllexport);
-// Linux (.so) exporta con visibility("default").
-// ---------------------------------------------------------------------
 #ifdef _WIN32
   #define API __declspec(dllexport)
 #else
   #define API __attribute__((visibility("default")))
 #endif
 
-static const char *nombreDia(DiaSemana dia)
+// Identificador de la funcion que origina el mensaje; viaja en "id"
+enum Funcion : int {
+    FUNC_CONSULTAR = 4    // consulta completa de REQ-10
+};
+
+static const char *nombreFuncion(int f)
 {
-    switch (dia)
+    switch (f)
     {
-    case DiaSemana::LUNES:
-        return "Lunes";
-    case DiaSemana::MARTES:
-        return "Martes";
-    case DiaSemana::MIERCOLES:
-        return "Miercoles";
-    case DiaSemana::JUEVES:
-        return "Jueves";
-    case DiaSemana::VIERNES:
-        return "Viernes";
+    case FUNC_CONSULTAR: return "CONSULTAR_COMEDORES_ASIGNADOS";
     }
     return "";
 }
 
-static const char *nombreEstado(EstadoConsulta estado)
+static string jsonEscape(const string &s)
 {
-    switch (estado)
+    string o;
+    o.reserve(s.size() + 8);
+    for (unsigned char c : s)
     {
-    case EstadoConsulta::DISPONIBLE:
-        return "DISPONIBLE";
-    case EstadoConsulta::NO_ASIGNADOS_AUN:
-        return "NO_ASIGNADOS_AUN";
-    case EstadoConsulta::SIN_PERIODO_VIGENTE:
-        return "SIN_PERIODO_VIGENTE";
-    case EstadoConsulta::PROBLEMA_DE_COMUNICACION:
-        return "PROBLEMA_DE_COMUNICACION";
+        switch (c)
+        {
+        case '"':  o += "\\\""; break;
+        case '\\': o += "\\\\"; break;
+        case '\n': o += "\\n";  break;
+        case '\r': o += "\\r";  break;
+        case '\t': o += "\\t";  break;
+        default:
+            if (c < 0x20) { char b[8]; snprintf(b, sizeof b, "\\u%04x", c); o += b; }
+            else o += static_cast<char>(c);
+        }
+    }
+    return o;
+}
+
+static string str(const string &s) { return "\"" + jsonEscape(s) + "\""; }
+
+static const char *nombreDia(DiaSemana d)
+{
+    switch (d) {
+    case DiaSemana::LUNES:     return "Lunes";
+    case DiaSemana::MARTES:    return "Martes";
+    case DiaSemana::MIERCOLES: return "Miercoles";
+    case DiaSemana::JUEVES:    return "Jueves";
+    case DiaSemana::VIERNES:   return "Viernes";
     }
     return "";
 }
 
-// ---------------------------------------------------------------------
-// API visible desde PHP (FFI). Solo tipos de C: char*, int, etc.
-// ---------------------------------------------------------------------
+static const char *nombreEstado(EstadoConsulta e)
+{
+    switch (e) {
+    case EstadoConsulta::DISPONIBLE:               return "DISPONIBLE";
+    case EstadoConsulta::NO_ASIGNADOS_AUN:         return "NO_ASIGNADOS_AUN";
+    case EstadoConsulta::SIN_PERIODO_VIGENTE:      return "SIN_PERIODO_VIGENTE";
+    case EstadoConsulta::PROBLEMA_DE_COMUNICACION: return "PROBLEMA_DE_COMUNICACION";
+    }
+    return "";
+}
+
+// Sobre comun: {"id":..,"fuente":"..","tipo":"json","datos":..}
+// "datos" debe ser JSON valido (lo arma quien llama).
+static string envolver(int funcion, const string &datosJson)
+{
+    return "{\"id\":" + to_string(funcion)
+         + ",\"fuente\":\"" + nombreFuncion(funcion) + "\""
+         + ",\"tipo\":\"json\""
+         + ",\"datos\":" + datosJson + "}";
+}
+
+static char *copiar(const string &s)
+{
+    char *out = static_cast<char *>(malloc(s.size() + 1));
+    if (!out) return nullptr;
+    memcpy(out, s.c_str(), s.size() + 1);
+    return out;
+}
+
 extern "C" {
 
-// Ejecuta el script PHP indicado y devuelve su salida como cadena C.
-// - rutaScript: ruta absoluta al script (la pasa PHP).
-// - Devuelve NULL si hubo cualquier error.
-// - La memoria devuelta DEBE liberarse con liberarCadena().
-API char* imprimirJson(const char* rutaScript)
+// idEstudiante: id como texto. rutaScript: ruta ABSOLUTA de query-fetcher.php.
+// Los fallos de la DB no dan NULL: llegan como estado PROBLEMA_DE_COMUNICACION.
+// NULL solo si falta un argumento o falla la memoria. Liberar con liberarCadena().
+API char *consultarComedoresAsignados(const char *idEstudiante, const char *rutaScript)
 {
-    if (!rutaScript) return nullptr;
+    if (!idEstudiante || !rutaScript) return nullptr;
     try {
-        RepositorioAsignacionesPhp repositorio(rutaScript);
-        string json = repositorio.leerJson();
+        EjecutorPhp ejecutor;
+        RepositorioAsignacionesPhp repositorio(ejecutor, rutaScript);
+        ConsultaAsignaciones consulta(repositorio);
+        ResultadoConsulta r = consulta.consultarComedoresAsignados(idEstudiante);
 
-        // Copia en memoria propia: el std::string se destruye al salir
-        char* out = static_cast<char*>(malloc(json.size() + 1));
-        if (!out) return nullptr;
-        memcpy(out, json.c_str(), json.size() + 1);
-        return out;
-    } catch (...) {
-        return nullptr;   // ninguna excepcion puede cruzar hacia PHP
-    }
+        string d = string("{\"estado\":\"") + nombreEstado(r.obtenerEstado())
+                 + "\",\"comedores\":[";
+        bool primero = true;
+        for (const ComedorAsignado &c : r.obtenerComedoresAsignados()) {
+            if (!primero) d += ",";
+            primero = false;
+            d += string("{\"dia\":\"") + nombreDia(c.getDia())
+               + "\",\"nombreComedor\":" + str(c.getNombreComedor()) + "}";
+        }
+        d += "]}";
+        return copiar(envolver(FUNC_CONSULTAR, d));
+    } catch (...) { return nullptr; }
 }
 
-// Libera la memoria devuelta por imprimirJson() (mismo allocator que la creo)
-API void liberarCadena(char* s)
-{
-    free(s);
-}
+API void liberarCadena(char *s) { free(s); }
 
 } // extern "C"
