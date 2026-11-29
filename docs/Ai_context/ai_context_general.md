@@ -62,7 +62,7 @@
 | `REQ-11.md` | Draft (autores y fecha Pendiente; IDs US-02, AC-05, AC-06 y UC-02 propuestos; prioridad Must propuesta) |
 | `REQ-02` a `REQ-09` | Aún no redactados |
 | Diseño arquitectónico y detallado de REQ-10 (v1.0) | Draft; cubre REQ-10 y toma REQ-01 solo como productor de los datos (el inicio de sesión se diseña por separado en REQ-11) |
-| Diseño arquitectónico y detallado de REQ-11 (v1.0) | Draft; cubre el inicio de sesión de estudiantes beneficiarios y administradores (3 componentes, 12 clases), alineado con ADR-0007, ADR-0008 y ADR-0009 |
+| Diseño arquitectónico y detallado de REQ-11 (v1.0) | Draft; cubre el inicio de sesión de estudiantes beneficiarios y administradores (3 componentes, 9 clases), alineado con ADR-0007, ADR-0008 y ADR-0009 |
 | ADR 0001–0008 | Aceptados (0001–0005: 2026-10-30; 0006: fecha pendiente; 0007 y 0008: 2026-11-22) |
 | ADR-0009 | Propuesto; fecha 2026-11-28 |
 
