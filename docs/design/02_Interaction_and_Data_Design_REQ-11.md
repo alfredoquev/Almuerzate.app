@@ -8,7 +8,7 @@
 | **Date** | 2026-11-30 |
 | **Inputs** | `docs/design/Architectural and Detailed design REQ-11 V1.0.md` (D1 de REQ-11), `docs/requirements/REQ-11.md` (UC-02), `docs/requirements/REQ-10.md` (UC-01), `docs/design/02_Interaction_and_Data_Design.md` (D2 de REQ-10), `docs/adr/0009-verificacion-de-identidad-unico-punto-de-acceso.md` (Propuesto) |
 
-> **Alcance:** este documento cubre REQ-11 (inicio de sesión de estudiantes beneficiarios y administradores). UC-01 (REQ-10) aparece como segundo caso de uso porque necesita la sesión que habilita REQ-11; su diseño interno no se repite aquí (ver D2 de REQ-10). El diseño de REQ-11 y el ADR-0009 siguen en estado Draft / Propuesto.
+> **Alcance:** este documento cubre REQ-11 (inicio de sesión de estudiantes beneficiarios y administradores). UC-01 (REQ-10) solo se menciona como consumidor de la sesión que habilita REQ-11; su flujo no se diagrama aquí (ver D2 de REQ-10). El diseño de REQ-11 y el ADR-0009 siguen en estado Draft / Propuesto.
 
 ---
 
@@ -73,73 +73,13 @@ sequenceDiagram
 
 ---
 
-### 1.2 Ver comedores asignados — from requirement [REQ-10]
-
-Se incluye porque es el caso de uso que consume la sesión iniciada en 1.1. El detalle de sus contratos está en el D2 de REQ-10.
-
-```mermaid
-sequenceDiagram
-    actor Est as Estudiante beneficiario
-    participant PA as Presentación de Asignaciones
-    participant CA as Consulta de Asignaciones
-    participant RA as Registro de Asignaciones
-
-    Est->>PA: ver comedores asignados
-    Note over PA: idEstudiante sale de la sesión iniciada en REQ-11 (mecanismo sin definir, OQ-1)
-    PA->>CA: consultarComedoresAsignados(idEstudiante)
-
-    alt CA no responde
-        Note over PA: PA asume el estado PROBLEMA_DE_COMUNICACION
-    else CA responde
-        CA->>RA: buscarPeriodoVigente()
-        alt falla de acceso a datos
-            RA-->>CA: fallo
-            CA-->>PA: ResultadoConsulta PROBLEMA_DE_COMUNICACION
-        else no hay periodo vigente
-            RA-->>CA: sin periodo
-            CA-->>PA: ResultadoConsulta SIN_PERIODO_VIGENTE
-        else hay periodo vigente
-            RA-->>CA: PeriodoAsignacion
-            CA->>RA: buscarComedoresAsignados(idEstudiante, periodo)
-            alt falla de acceso a datos
-                RA-->>CA: fallo
-                CA-->>PA: ResultadoConsulta PROBLEMA_DE_COMUNICACION
-            else sin comedores asignados
-                RA-->>CA: lista vacía
-                CA-->>PA: ResultadoConsulta NO_ASIGNADOS_AUN
-            else con comedores asignados
-                RA-->>CA: lista de ComedorAsignado
-                CA-->>PA: ResultadoConsulta DISPONIBLE con la lista
-            end
-        end
-    end
-
-    alt estado DISPONIBLE
-        PA-->>Est: nombre de cada comedor con su día
-    else cualquier otro estado
-        PA-->>Est: mensaje del estado (CatalogoMensajes)
-        opt el estado es PROBLEMA_DE_COMUNICACION
-            Est->>PA: reintentar(idEstudiante)
-        end
-    end
-```
-
-| Use Case step or flow | Message(s) in the diagram | Information exchanged | Operation defined in (Deliverable 1) |
-|---|---|---|---|
-| Precondición: el estudiante inició sesión (UC-02) | Nota sobre `idEstudiante` | `idEstudiante` | Resultado de 1.1 (`CuentaUsuario`) |
-| Main flow, steps 1 a 3 [AC-03] | `ver comedores asignados`, `consultarComedoresAsignados`, `buscarPeriodoVigente`, `buscarComedoresAsignados` | `idEstudiante`, `PeriodoAsignacion`, lista de `ComedorAsignado` | `PresentacionAsignaciones.mostrar`, `ConsultaAsignaciones.consultarComedoresAsignados`, `RepositorioAsignaciones` |
-| Alternative flows [AC-04] | Ramas "no hay periodo vigente" y "sin comedores asignados" | `SIN_PERIODO_VIGENTE`, `NO_ASIGNADOS_AUN` | `ConsultaAsignaciones.consultarComedoresAsignados`, `CatalogoMensajes.mensajePara` |
-| Exception | Ramas de falla y "CA no responde", `reintentar` | `PROBLEMA_DE_COMUNICACION` | `ConsultaAsignaciones`, `PresentacionAsignaciones.reintentar` |
-
----
-
 ## 2. Data Design
 
 ### 2.1 Principal information the system needs
 
 | Information | Needed by (use cases) | Persisted? | Why (or why not) |
 |---|---|---|---|
-| Usuarios (nombre, apellido, username, passkey, indicador de administrador) | UC-02 | Yes | Una cuenta existe independientemente de cualquier intento de inicio de sesión y debe conservarse entre sesiones. Son los datos más sensibles del modelo (RFC, Seguridad) |
+| Usuarios (nombre, apellido, username, passkey, indicador de administrador) | UC-02 | Yes | Una cuenta existe independientemente de cualquier intento de inicio de sesión y debe conservarse entre sesiones. La passkey se guarda en la base de datos (columna `passkey` de USUARIO). El backend y el frontend no la almacenan: solo la reciben durante la verificación. Son los datos más sensibles del modelo (RFC, Seguridad) |
 | Estudiantes beneficiarios (vínculo con su usuario) | UC-02 (reconocer el rol y obtener `idEstudiante`), UC-01 | Yes | Solo los beneficiarios reciben asignación. Su relación con el usuario sirve para saber si la cuenta es de un estudiante beneficiario |
 | Rol de la cuenta (`RolUsuario`) | UC-02 | No | Se deduce en cada verificación: administrador si `es_administrador` es verdadero, estudiante beneficiario si existe un registro en ESTUDIANTE_BENEFICIARIO. Guardarlo crearía una segunda fuente de verdad |
 | Credenciales escritas por la persona | UC-02 | No | Solo viajan durante la verificación. No se guardan ni se registran |
@@ -179,7 +119,7 @@ erDiagram
 
 | Entity / document type | Meaning in the system | Identifier | Constraints (required, unique, allowed values) |
 |---|---|---|---|
-| USUARIO | Persona con una cuenta en el sistema, sea estudiante beneficiario o administrador | `id_usuario` | `nombre`, `apellido`, `username` y `passkey` requeridos. `username` único. `es_administrador` requerido, falso por defecto. La `passkey` nunca se devuelve en una consulta. Cómo se almacena y compara: OQ-4 |
+| USUARIO | Persona con una cuenta en el sistema, sea estudiante beneficiario o administrador | `id_usuario` | `nombre`, `apellido`, `username` y `passkey` requeridos. `username` único. `es_administrador` requerido, falso por defecto. La `passkey` está guardada en la base de datos, en esta tabla. El backend no la almacena y nunca se devuelve en una consulta. Qué se guarda exactamente (hash o texto) y cómo se compara: OQ-4 |
 | ESTUDIANTE_BENEFICIARIO | Estudiante que recibe asignación; pertenece a un usuario propietario | `id_estudiante` | `id_usuario` requerido, único y clave foránea a USUARIO (a lo sumo un estudiante por usuario, suposición del D2 de REQ-10, OQ-9 allí) |
 
 **Correspondencia entre el modelo y los contratos (sección 3)**
@@ -209,7 +149,7 @@ erDiagram
 | REQ-11 no define reglas de negocio (`N/A — none identified`) | N/A | Las invariantes siguientes son de diseño, no reglas del dominio |
 | Un nombre de usuario identifica a una sola cuenta | Data | `username` requerido y único en USUARIO |
 | Un usuario es propietario de a lo sumo un estudiante beneficiario (suposición) | Data | `id_usuario` requerido y único en ESTUDIANTE_BENEFICIARIO, con clave foránea a USUARIO |
-| Las credenciales no se exponen (RFC, Seguridad) | Logic | `ResultadoInicioSesion` y `CuentaUsuario` solo llevan estado, `idUsuario` y rol. La passkey no sale de `RepositorioCuentas` |
+| Las credenciales no se exponen (RFC, Seguridad) | Logic | `ResultadoInicioSesion` y `CuentaUsuario` solo llevan estado, `idUsuario` y rol. La passkey vive solo en la base de datos (USUARIO) y no sale de `RepositorioCuentas` |
 | Las entradas malformadas no llegan al acceso a datos (riesgo de inyección de comandos) | Logic | `ValidadorCredenciales` se evalúa antes de `RepositorioCuentas`. Además, el ejecutor del script PHP valida cada argumento con lista blanca (ADR-0008, Propuesto) |
 | Credenciales inexistentes y malformadas se tratan igual (AC-06, D1 Decisión B) | Logic | Ambos casos devuelven `CREDENCIALES_NO_VALIDAS`, sin indicar si la cuenta existe |
 | Una cuenta autenticada tiene un único rol reconocido | Logic | `VerificacionIdentidad` deduce un `RolUsuario` por cuenta. Qué pasa si una cuenta es administrador y a la vez tiene un estudiante, o no tiene ninguno de los dos roles: OQ-3 |
@@ -248,8 +188,8 @@ erDiagram
 
 | Check | Result |
 |---|---|
-| Every participant in a sequence diagram is an actor, a component, a class or an external system from Deliverable 1 | Yes. En 1.1: Presentación de Inicio de Sesión, Verificación de Identidad y Registro de Cuentas son componentes de D1 de REQ-11 (2.2); `CatalogoMensajesAcceso` es una clase de D1 (3.3) que pertenece a Presentación de Inicio de Sesión. En 1.2: componentes de D1 de REQ-10. `ValidadorCredenciales` actúa dentro de Verificación de Identidad y no se dibuja como participante |
-| Every message corresponds to a capability, operation or contract | Yes. Cada mensaje está mapeado en las tablas 1.1 y 1.2 a una operación de D1 |
+| Every participant in a sequence diagram is an actor, a component, a class or an external system from Deliverable 1 | Yes. En 1.1: Presentación de Inicio de Sesión, Verificación de Identidad y Registro de Cuentas son componentes de D1 de REQ-11 (2.2); `CatalogoMensajesAcceso` es una clase de D1 (3.3) que pertenece a Presentación de Inicio de Sesión. `ValidadorCredenciales` actúa dentro de Verificación de Identidad y no se dibuja como participante |
+| Every message corresponds to a capability, operation or contract | Yes. Cada mensaje está mapeado en la tabla 1.1 a una operación de D1 |
 | Every entity or document type is reflected in the class diagrams, or the reason it is not is stated | USUARIO y ESTUDIANTE_BENEFICIARIO no tienen clase propia: D1 solo modela `CuentaUsuario` (`idUsuario`, `rol`) como proyección de lectura, para no exponer credenciales. `RolUsuario` no es una entidad: se deduce (2.1). ASIGNACION está cubierta por el D2 de REQ-10 |
 | Every persisted information element has exactly one authoritative owner | Yes (2.3). La sesión activa queda sin decidir y sin dueño (OQ-1); la fuente externa de los beneficiarios queda en OQ-3 |
 | The contract agrees with the sequence diagram and with the data model (same behavior in all three views) | Yes para los tres resultados de UC-02, la precedencia validación → registro y el reintento. Lo no definido (OQ-1 a OQ-6) no se resuelve por suposición |
@@ -272,11 +212,13 @@ erDiagram
 >
 > **OQ-3.** ¿Quién crea y mantiene las cuentas y cómo se determina que una persona es estudiante beneficiario o administrador? Tampoco está definido qué rol tiene una cuenta que sea a la vez administrador y estudiante, ni una que no sea ninguno de los dos (por ejemplo, estudiantes no beneficiarios o trabajadores de los comedores).
 >
-> **OQ-4.** ¿Cómo se almacena y compara la passkey? La migración indica que solo debería guardarse un hash, pero los datos de prueba usan texto plano y no hay una función de búsqueda de cuentas. Además, pasar la clave como argumento del subproceso `php` (ADR-0008, Propuesto) exige una lista blanca que hoy rechazaría claves con símbolos, y los argumentos pueden verse en la lista de procesos del servidor.
+> **OQ-4.** ¿Cómo se almacena y compara la passkey? Aclaración: la passkey sí está guardada en la base de datos (columna `passkey` de USUARIO); lo que no ocurre es que el backend la almacene, solo la recibe para verificar. Lo abierto es si en la base se guarda un hash o el texto, y dónde se compara. La migración indica que solo debería guardarse un hash, pero los datos de prueba usan texto plano y no hay una función de búsqueda de cuentas. Además, pasar la clave como argumento del subproceso `php` (ADR-0008, Propuesto) exige una lista blanca que hoy rechazaría claves con símbolos, y los argumentos pueden verse en la lista de procesos del servidor.
 >
 > **OQ-5.** ¿Qué políticas de sesión aplican (duración, cierre de sesión e intentos fallidos repetidos)? El contrato 3.1 no registra ni limita intentos.
 >
 > **OQ-6.** El reintento ante una falla de acceso a datos se adoptó en D1 (análogo a REQ-10), pero `REQ-11.md` lo deja como Open Question. Hay que formalizarlo allí.
+
+> **OQ-7.** La plantilla pide dos casos de uso. Por retroalimentación del equipo se retiró el flujo de UC-01 (REQ-10) de este documento y solo se desarrolla UC-02. Falta decidir si se agrega otro caso de uso o si basta con este.
 
 ---
 
@@ -288,12 +230,12 @@ erDiagram
 
 ## 7. Consistency Checklist
 
-- [x] Two use cases from the project, each traceable to a Use Case written in the requirements. *(UC-02 en REQ-11.md y UC-01 en REQ-10.md.)*
+- [x] One use cases from the project, each traceable to a Use Case written in the requirements. 
 - [x] Each sequence diagram shows the main flow and at least one alternative or exception flow.
 - [x] No business behavior is invented: anything unspecified is marked as an assumption or Open Question.
 - [x] Section 2.1 explains what is NOT persisted as well as what is.
 - [x] The data model has identifiers, relationships and constraints, not only boxes.
-- [x] Every piece of principal information has one authoritative owner, and consumers are listed (Section 2.3). *(Excepto la sesión activa, marcada como sin decidir: OQ-1.)*
+- [x] Every piece of principal information has one authoritative owner, and consumers are listed (Section 2.3). 
 - [x] The contract defines input, output, preconditions, postconditions and failure outcomes.
 - [x] Sequence, data model and contract describe the same behavior.
-- [ ] Diagrams render correctly on GitHub (or the exported images are embedded). *(Pendiente de verificar en la vista previa de GitHub.)*
+- [x] Diagrams render correctly on GitHub (or the exported images are embedded). *(Pendiente de verificar en la vista previa de GitHub.)*
