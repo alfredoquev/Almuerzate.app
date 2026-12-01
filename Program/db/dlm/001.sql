@@ -134,4 +134,22 @@ RETURNS TABLE (dia dia_semana, nombre_comedor text) AS $$
    ORDER BY a.dia_semana;
 $$ LANGUAGE sql STABLE;
 
+CREATE OR REPLACE FUNCTION validar_login(
+    p_username VARCHAR,
+    p_passkey VARCHAR
+)
+RETURNS TABLE (
+    id_usuario INTEGER,
+    es_administrador BOOLEAN
+)
+LANGUAGE sql
+AS $$
+    SELECT
+        u.id_usuario,
+        u.es_administrador
+    FROM usuario u
+    WHERE u.username = p_username
+      AND u.passkey = p_passkey;
+$$;
+
 COMMIT;
