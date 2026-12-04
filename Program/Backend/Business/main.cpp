@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <string>
 #include "clases.hpp"
+#include "clases_sesion.hpp"
 
 using namespace std;
 
@@ -14,7 +15,8 @@ using namespace std;
 
 // Identificador de la funcion que origina el mensaje; viaja en "id"
 enum Funcion : int {
-    FUNC_CONSULTAR = 4    // consulta completa de REQ-10
+    FUNC_CONSULTAR = 4,    // consulta completa de REQ-10
+    FUNC_INICIAR_SESION = 5
 };
 
 static const char *nombreFuncion(int f)
@@ -22,6 +24,26 @@ static const char *nombreFuncion(int f)
     switch (f)
     {
     case FUNC_CONSULTAR: return "CONSULTAR_COMEDORES_ASIGNADOS";
+    case FUNC_INICIAR_SESION: return "INICIAR_SESION";
+    }
+    return "";
+}
+
+static const char *nombreEstadoSesion(EstadoInicioSesion e)
+{
+    switch (e) {
+    case EstadoInicioSesion::SESION_INICIADA:          return "SESION_INICIADA";
+    case EstadoInicioSesion::CREDENCIALES_NO_VALIDAS:  return "CREDENCIALES_NO_VALIDAS";
+    case EstadoInicioSesion::PROBLEMA_DE_COMUNICACION: return "PROBLEMA_DE_COMUNICACION";
+    }
+    return "";
+}
+
+static const char *nombreRol(RolUsuario r)
+{
+    switch (r) {
+    case RolUsuario::ESTUDIANTE_BENEFICIARIO: return "ESTUDIANTE_BENEFICIARIO";
+    case RolUsuario::ADMINISTRADOR:           return "ADMINISTRADOR";
     }
     return "";
 }
@@ -115,6 +137,33 @@ API char *consultarComedoresAsignados(const char *idEstudiante, const char *ruta
         }
         d += "]}";
         return copiar(envolver(FUNC_CONSULTAR, d));
+    } catch (...) { return nullptr; }
+}
+
+// usuario y clave: texto plano tal como los escribió la persona.
+// rutaScript: ruta ABSOLUTA de query-fetcher.php.
+// Los fallos de la DB no dan NULL: llegan como estado PROBLEMA_DE_COMUNICACION.
+// NULL solo si falta un argumento o falla la memoria. Liberar con liberarCadena().
+API char *iniciarSesion(const char *usuario, const char *clave, const char *rutaScript)
+{
+    if (!usuario || !clave || !rutaScript) return nullptr;
+    try {
+        EjecutorPhp ejecutor;
+        RepositorioCuentasPhp repositorio(ejecutor, rutaScript);
+        ValidadorCredenciales validador;
+        VerificacionIdentidad verificacion(validador, repositorio);
+
+        ResultadoInicioSesion r =
+            verificacion.verificarCredenciales(Credenciales{usuario, clave});
+
+        string d = string("{\"estado\":\"") + nombreEstadoSesion(r.obtenerEstado()) + "\"";
+        if (r.estaIniciada() && r.obtenerCuenta()) {
+            const CuentaUsuario &c = *r.obtenerCuenta();
+            d += ",\"cuenta\":{\"idUsuario\":" + str(c.obtenerIdUsuario())
+               + ",\"rol\":\"" + nombreRol(c.obtenerRol()) + "\"}";
+        }
+        d += "}";
+        return copiar(envolver(FUNC_INICIAR_SESION, d));
     } catch (...) { return nullptr; }
 }
 

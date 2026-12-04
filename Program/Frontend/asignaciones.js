@@ -5,6 +5,7 @@
 //     comedoresAsignados: [ { dia: 'Lunes', nombreComedor: '...' }, ... ] }
 
 const API_URL = 'consulta_comedores.php';
+const CATALOGO_URL = 'consulta_catalogo.php';
 const DIAS = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'];
 
 // ─── EstadoConsulta y CatalogoMensajes ───────────────────────────────
@@ -35,12 +36,12 @@ let catalogo = new Map();   // id -> { nombre, capacidadMaxima }
 
 async function cargarCatalogo() {
   try {
-    const res = await fetch('consulta_catalogo.php');
+    const res = await fetch(CATALOGO_URL, { credentials: 'same-origin' }); // tu URL original
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const d = await res.json();
     catalogo = new Map(d.comedores.map(c => [c.id, c]));
   } catch (e) {
-    console.error(e);   // la semana se muestra igual; solo faltaría la capacidad
+    console.error(e);
   }
 }
 
@@ -82,7 +83,9 @@ function leerResultado(data) {
 
 async function consultarComedoresAsignados(idEstudiante) {
   try {
-    const res = await fetch(`${API_URL}?usuario=${encodeURIComponent(idEstudiante)}`);
+    const res = await fetch(`${API_URL}?usuario=${encodeURIComponent(idEstudiante)}`, {
+      credentials: 'same-origin',
+    });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     return leerResultado(await res.json());
   } catch (e) {
@@ -203,7 +206,7 @@ async function mostrar(idEstudiante) {
 
 function reintentar() {
   const u = Sesion.obtener();
-  if (u) mostrar(u.id); else abrirLogin();
+  if (u?.idUsuario != null) mostrar(u.idUsuario); else abrirLogin();
 }
 
 // ─── Init ────────────────────────────────────────────────────────────
