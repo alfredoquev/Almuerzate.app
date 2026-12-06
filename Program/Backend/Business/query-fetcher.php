@@ -3,7 +3,7 @@
 //   buscar_periodo_vigente
 //   buscar_comedores_asignados <id_estudiante> <id_periodo>
 //   guardar_comedores_asignados <id_estudiante> <c1> <c2> <c3> <c4> <c5> [id_periodo]
-
+//   hex = texto codificado en hexadecimal (se decodifica y se envía como cadena)
 ini_set('display_errors', '0');   // un warning rompería el JSON que lee C++
 
 $host = '34.69.97.140';
@@ -23,6 +23,7 @@ $options = [
 // 'args' son los tipos esperados a partir de argv[2]:
 //   int = entero obligatorio, int_opc = entero opcional (ausente -> NULL)
 //   lista5 = 5 enteros consecutivos, que se envían como un arreglo de PostgreSQL
+//   iniciar_sesion <usuario_hex> <clave_hex>
 $funciones = [
     'buscar_periodo_vigente' => [
         'sql'  => 'SELECT id_periodo, inicio, fin FROM public.buscar_periodo_vigente()',
@@ -39,6 +40,10 @@ $funciones = [
     'listar_comedores' => [
         'sql'  => 'SELECT id_comedor, nombre AS nombre_comedor, capacidad_maxima FROM public.comedor ORDER BY id_comedor',
         'args' => [],
+    ],
+    'iniciar_sesion' => [
+        'sql'  => 'SELECT id_usuario, es_administrador FROM public.validar_login(:usu, :cla)',
+        'args' => [':usu' => 'hex', ':cla' => 'hex'],
     ],
 ];
 
@@ -71,6 +76,16 @@ foreach ($def['args'] as $marca => $tipo) {
             $ids[] = $v;
         }
         $params[$marca] = '{' . implode(',', $ids) . '}';
+        continue;
+    }
+
+    if ($tipo === 'hex') {
+        $raw = $argv[$i] ?? '';
+        $i++;
+        if ($raw === '' || strlen($raw) % 2 !== 0 || strlen($raw) > 400 || !ctype_xdigit($raw)) {
+            error("argumento invalido: $marca");
+        }
+        $params[$marca] = hex2bin($raw);   // se envía como parámetro preparado, nunca dentro del SQL
         continue;
     }
 

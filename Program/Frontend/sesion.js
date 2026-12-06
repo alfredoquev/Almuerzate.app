@@ -26,10 +26,11 @@ const Sesion = {
     this._mem = null;
     try { localStorage.removeItem(this.CLAVE); } catch (_) { }
   },
+
 };
 
 function pintarUsuario() {
-  document.getElementById('usuario-nombre').textContent = Sesion.obtener()?.nombre ?? 'Usuario';
+  document.getElementById('usuario-nombre').textContent = Sesion.obtener()?.usuario ?? 'Usuario';
 }
 
 // ─── Diálogo de inicio de sesión ─────────────────────────────────────
@@ -80,6 +81,7 @@ async function enviarLogin(event) {
   try {
     const res = await fetch(LOGIN_URL, {
       method: 'POST',
+      credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ usuario, clave }),
     });
@@ -90,12 +92,14 @@ async function enviarLogin(event) {
     }
 
     const data = await res.json();
-    if (!res.ok || data.status !== 'success' || data.usuario?.id == null) {
+    const u = data.usuario;
+    if (!res.ok || data.status !== 'success' || u?.idUsuario == null) {
       throw new Error('Respuesta inválida');
     }
 
-    // Solo id y nombre; la contraseña nunca se almacena
-    Sesion.guardar({ id: Number(data.usuario.id), nombre: String(data.usuario.nombre ?? usuario) });
+    // Solo idUsuario; la contraseña nunca se almacena
+    Sesion.guardar({ idUsuario: Number(u.idUsuario), usuario });
+
     cerrarLogin();
     pintarUsuario();
     reintentar(); // definido en asignaciones.js: vuelve a consultar con el nuevo usuario
