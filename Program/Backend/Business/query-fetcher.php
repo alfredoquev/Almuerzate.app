@@ -45,6 +45,14 @@ $funciones = [
         'sql'  => 'SELECT id_usuario, es_administrador FROM public.validar_login(:usu, :cla)',
         'args' => [':usu' => 'hex', ':cla' => 'hex'],
     ],
+        'escenario_sin_periodo' => [
+        'sql'  => "UPDATE public.periodo_asignacion SET fecha_fin = CURRENT_DATE - 1 WHERE id_periodo = 2 RETURNING id_periodo, fecha_inicio, fecha_fin",
+        'args' => [],
+    ],
+    'escenario_con_periodo' => [
+        'sql'  => "UPDATE public.periodo_asignacion SET fecha_fin = DATE '2027-01-23' WHERE id_periodo = 2 RETURNING id_periodo, fecha_inicio, fecha_fin",
+        'args' => [],
+    ]
 ];
 
 function responder($respuesta)
