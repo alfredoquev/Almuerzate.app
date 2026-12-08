@@ -4,7 +4,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends g++ \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
-COPY Backend/Business/main.cpp Backend/Business/clases.hpp ./
+COPY Backend/Business/main.cpp Backend/Business/clases.hpp Backend/Business/clases_sesion.hpp ./
 RUN g++ -std=c++17 -O2 -fPIC -shared -o main.so main.cpp
 
 # ---------- Stage 2: PHP + PostgreSQL + FFI ----------
