@@ -5,8 +5,8 @@
 | **Team** | Almuérzate |
 | **Members** | @amadodev07, @juanfpg1, @xedroc422, @alfredoquev, @julondono07 |
 | **Status** | Draft |
-| **Date** | 2026-11-04 |
-| **Inputs** | `docs/design/01_Architectural_and_Detailed_Design.md` (D1 aceptado, REQ-10), `docs/requirements/REQ-10.md`, `docs/requirements/REQ-01.md`, `docs/adr/0006-consulta-de-asignaciones-unico-punto-de-acceso.md` |
+| **Date** | 2026-12-07 |
+| **Inputs** | `docs/design/01_Architectural_and_Detailed_Design.md` (D1 revisado, REQ-10), `docs/requirements/REQ-10.md`, `docs/requirements/REQ-01.md`, `ADR-0006`, `ADR-0007`, `ADR-0008` |
 
 > **Alcance:** este documento cubre REQ-10 (UC-01 Ver comedores asignados), igual que D1. REQ-01 solo aparece como productor de los datos que REQ-10 lee; su diseño interno (Cálculo de Asignaciones) no se detalla aquí.
 
@@ -25,12 +25,13 @@ sequenceDiagram
     participant RA as Registro de Asignaciones
 
     Est->>+PA: ver comedores asignados
-    PA->>+CA: consultarComedoresAsignados(idEstudiante)
+    PA->>+CA: consultarComedoresAsignados(idEstudiante) (FFI / JSON)
 
     alt CA no responde
         Note over PA: PA deja de esperar y asume el estado PROBLEMA_DE_COMUNICACION
     else CA responde
         CA->>+RA: buscarPeriodoVigente()
+        Note over RA: RA consulta la base de datos con un script PHP que devuelve JSON
         alt falla de acceso a datos
             RA-->>CA: fallo
             CA-->>PA: ResultadoConsulta PROBLEMA_DE_COMUNICACION
@@ -94,10 +95,11 @@ sequenceDiagram
 |---|---|---|---|
 | Comedores (nombre, capacidad máxima) | UC-01 (nombre); proceso interno de REQ-01, sin caso de uso (capacidad) | Yes | Un comedor existe independientemente de cualquier consulta. Su nombre se muestra y su capacidad es el tope que REQ-01 no puede superar |
 | Estudiantes beneficiarios | Proceso interno de REQ-01; UC-01 solo usa su identificador | Yes | Solo ellos reciben asignación (REQ-01, REQ-10). Cada asignación debe referirse a uno, y cada uno pertenece a un usuario propietario |
-| Usuarios (nombre, apellido, username, passkey, indicador de administrador) | UC-01, de forma indirecta: identifican al estudiante que consulta (mecanismo de autenticación sin definir, OQ-4). Las funciones de administrador (REQ-06, REQ-08, REQ-09) quedan fuera de este documento | Yes | Una cuenta existe independientemente de cualquier consulta y debe conservarse entre sesiones. Son los datos personales más sensibles del modelo (RFC, seguridad) |
+| Usuarios (nombre, apellido, username, passkey, indicador de administrador) | UC-01, de forma indirecta: identifican al estudiante que consulta (inicio de sesión de REQ-11; cómo llega el identificador a la consulta: OQ-4). Las funciones de administrador (REQ-06, REQ-08, REQ-09) quedan fuera de este documento | Yes | Una cuenta existe independientemente de cualquier consulta y debe conservarse entre sesiones. Son los datos personales más sensibles del modelo (RFC, seguridad) |
 | Periodos de asignación | UC-01; proceso interno de REQ-01 | Yes | Periodo del servicio de comedores para estudiantes beneficiarios (el semestre). Se crea de antemano, con fechas conocidas. Determina si hay asignación vigente para mostrar (AC-04) y delimita cuándo se asigna (BR-02) |
 | Asignaciones (estudiante, comedor, día, periodo) | UC-01; proceso interno de REQ-01 | Yes | Es lo que REQ-01 produce y REQ-10 muestra. Se escribe una sola vez, al inicio del semestre, con 5 asignaciones por estudiante (una por día, distintas entre sí), y se mantiene constante hasta el final del semestre. Solo cambia en un caso atípico a solicitud del estudiante (OQ-1). Se lee en cada consulta |
 | `ResultadoConsulta` y `EstadoConsulta` | UC-01 | No | Se calculan en cada consulta a partir del periodo y de las asignaciones. Guardarlos crearía una segunda fuente de verdad que quedaría desactualizada |
+| Sesión del servidor creada al iniciar sesión (REQ-11) | UC-01, de forma indirecta | No | Son datos de sesión del servidor, no se guardan en la base de datos. La consulta de comedores aún no los usa (OQ-4) |
 | Horario de comedores que ve el estudiante (día y comedor) | UC-01 | No | Es una vista derivada de las asignaciones: se reconstruye en cada consulta |
 | Textos de los mensajes al estudiante | UC-01 | No | Son textos fijos de la presentación (`CatalogoMensajes`), no datos de negocio |
 
@@ -151,7 +153,7 @@ erDiagram
 | PERIODO_ASIGNACION | Periodo del servicio de comedores para estudiantes beneficiarios (el semestre), durante el cual rige la asignación única de cada estudiante. `fecha_inicio` es el día en que se empieza a asignar (o se programa la asignación) y `fecha_fin` es el fin del servicio contratado. Ambas fechas se conocen de antemano: el periodo se crea antes de que empiece | `id_periodo` | `fecha_inicio` y `fecha_fin` requeridas, con `fecha_inicio` menor o igual que `fecha_fin`. Los periodos no se solapan (ver 2.4) |
 | ASIGNACION | Comedor asignado a un estudiante para un día de la semana durante todo el periodo (semestre) | `id_asignacion` | `id_estudiante`, `id_comedor` e `id_periodo` requeridos. `dia_semana` limitado a Lunes, Martes, Miércoles, Jueves, Viernes (los valores del tipo `DiaSemana` de D1). Único por (`id_estudiante`, `id_periodo`, `dia_semana`) |
 
-> **Periodo vigente:** no se guarda una marca de vigencia. Es el periodo cuyo rango contiene la fecha actual del servidor, con `fecha_inicio` y `fecha_fin` incluidas, así que no puede quedar desactualizado.
+> **Periodo vigente:** no se guarda una marca de vigencia. Es el periodo cuyo rango contiene la fecha actual (hora de Bogotá), con `fecha_inicio` y `fecha_fin` incluidas, así que no puede quedar desactualizado.
 >
 > **Un periodo por semestre:** las 5 asignaciones de un estudiante se guardan una sola vez y rigen todas las semanas del periodo, así que no se replican por semana. Por eso `buscarComedoresAsignados` no necesita la semana en curso: la semana solo determina qué día se mira, no qué filas existen. Esto obliga a reformular la expresión "semana en curso" de REQ-10 y D1 (ver sección 4).
 
@@ -163,8 +165,8 @@ erDiagram
 |---|---|
 | `IdEstudiante` | `ESTUDIANTE_BENEFICIARIO.id_estudiante` |
 | Usuario propietario de un estudiante | `ESTUDIANTE_BENEFICIARIO.id_usuario` hacia `USUARIO.id_usuario`. Ningún contrato de la sección 3 lee USUARIO: la relación queda disponible para obtener `idEstudiante` del usuario autenticado (OQ-4) |
-| `PeriodoAsignacion` (`inicio`, `fin`) | `PERIODO_ASIGNACION.fecha_inicio` y `fecha_fin` del periodo que contiene la fecha actual del servidor. Si ninguno la contiene, no hay periodo (`buscarPeriodoVigente` devuelve ausencia) |
-| `PeriodoAsignacion` recibido por `buscarComedoresAsignados` | Se busca el periodo con esa misma `fecha_inicio` y `fecha_fin` para obtener `id_periodo` y filtrar ASIGNACION. Como los periodos no se solapan, ese rango identifica un único periodo, y por eso `PeriodoAsignacion` no necesita un identificador en D1 |
+| `PeriodoAsignacion` (`idPeriodo`, `inicio`, `fin`) | `PERIODO_ASIGNACION.id_periodo`, `fecha_inicio` y `fecha_fin` del periodo que contiene la fecha actual del servidor. Si ninguno la contiene, no hay periodo (`buscarPeriodoVigente` devuelve ausencia) |
+| `PeriodoAsignacion` recibido por `buscarComedoresAsignados` | Se usa su `idPeriodo` para filtrar ASIGNACION por `id_periodo` |
 | `ComedorAsignado` (`dia`, `nombreComedor`) | `ASIGNACION.dia_semana` y `COMEDOR.nombre`, unidos por `id_comedor`, filtrados por `id_estudiante` e `id_periodo` y devueltos en orden Lunes a Viernes |
 | `DiaSemana` | Los cinco valores permitidos de `ASIGNACION.dia_semana` |
 | `EstadoConsulta` | No se almacena (2.1): se deduce de si existe periodo, de si la lista tiene 0 o 5 elementos y de si el acceso a los datos falló |
@@ -178,7 +180,7 @@ erDiagram
 | Periodos de asignación | Registro de Asignaciones | Consulta de Asignaciones (periodo vigente). Cálculo de Asignaciones (REQ-01, cuándo asignar) | `RepositorioAsignaciones` (`buscarPeriodoVigente`) |
 | Comedores | Registro de Asignaciones | Consulta de Asignaciones (solo el nombre, dentro de `ComedorAsignado`). Cálculo de Asignaciones (capacidad, REQ-01) | `RepositorioAsignaciones`. D1 no define aún una operación para leer capacidades: se define con el diseño de REQ-01 |
 | Estudiantes beneficiarios | Registro de Asignaciones (copia persistida). La fuente es externa: las entidades que informan quiénes son beneficiarios (dependencia de REQ-01) | Cálculo de Asignaciones (REQ-01) | `RepositorioAsignaciones`. Cómo llega esa información al sistema es OQ-3 |
-| Usuarios | Registro de Asignaciones (provisional: copia persistida, igual que los estudiantes; D1 no tiene un componente de cuentas ni de autenticación, ver sección 4, punto 3) | Ningún contrato de este documento. Un futuro mecanismo de autenticación (OQ-4) y las funciones de administrador (REQ-06, REQ-08, REQ-09) | `RepositorioAsignaciones` no define operaciones sobre usuarios: se definen con el mecanismo de autenticación |
+| Usuarios | Registro de Cuentas (D1 de REQ-11) | Ningún contrato de este documento. Verificación de Identidad (REQ-11) y las funciones de administrador (REQ-06, REQ-08, REQ-09) | `RepositorioCuentas` (REQ-11) |
 
 > Quién carga o actualiza el contenido de periodos, comedores, beneficiarios y usuarios no está definido en las fuentes. No se asigna a un actor ni componente inexistente (como "Administración"): es OQ-3.
 
@@ -194,7 +196,7 @@ erDiagram
 | Cada estudiante beneficiario pertenece a un usuario, y un usuario es propietario de a lo sumo un estudiante (suposición, OQ-9) | Data | `id_usuario` requerido y único en ESTUDIANTE_BENEFICIARIO, con clave foránea a USUARIO |
 | Las credenciales no se exponen (RFC, seguridad: acceso restringido y protegido a los datos) | Logic | Ningún contrato de este documento devuelve datos de USUARIO: `ResultadoConsulta` y `ComedorAsignado` solo llevan estado, día y nombre del comedor. La passkey no se incluye en ninguna consulta. Cómo se almacena y verifica: OQ-4 |
 | El aforo real de un comedor no se puede superar (REQ-01, AC-02) | Logic | Cálculo de Asignaciones verifica el tope antes de asignar, dentro de la transacción. No es una restricción declarativa simple, porque contar filas contra `capacidad_maxima` exige bloqueo o transacción serializable. Un cambio atípico también debería respetar el tope (OQ-1). Qué significa exactamente el aforo (por día, por franja): OQ-6 |
-| Un estudiante tiene 0 o 5 asignaciones por periodo (invariante de D1) | Logic | Se cumple porque los 5 días se guardan juntos o no se guarda ninguno, y un cambio atípico solo actualiza filas existentes. Si aparecieran entre 1 y 4, el comportamiento no está definido: OQ-5 |
+| Un estudiante tiene 0 o 5 asignaciones por periodo (invariante de D1) | Both | Data: una restricción diferida de la base de datos lo verifica al confirmar la transacción. Logic: los 5 días se guardan juntos y un cambio atípico solo actualiza filas existentes; `ConsultaAsignaciones` no lo comprueba. Si aparecieran entre 1 y 4, el comportamiento no está definido: OQ-5 |
 | La asignación es única por semestre e invariable, salvo caso atípico (REQ-01, REQ-06) | Both | Logic: Cálculo de Asignaciones asigna una sola vez al inicio del semestre y no hay recálculo periódico. Data: la unicidad por (`id_estudiante`, `id_periodo`, `dia_semana`) impide una segunda asignación del mismo día en el semestre. Un cambio atípico actualiza el comedor de un día existente, no agrega ni borra filas. Quién lo ejecuta y cómo se solicita: OQ-1 |
 
 ---
@@ -243,7 +245,7 @@ La plantilla pide un contrato. **3.1 es el principal**, porque es el punto únic
 | **Output (successful result and data structure)** | Vista para el estudiante (`void`). Si el estado es `DISPONIBLE`: cada `ComedorAsignado` con su día y nombre. En otro caso: el texto devuelto por `CatalogoMensajes.mensajePara(estado)` |
 | **Preconditions** | La presentación dispone de un `idEstudiante` válido. `mostrar` puede invocarse cualquier día dentro del periodo vigente, incluidos sábados y domingos: la consulta no depende del día de la semana. Para `reintentar`, la última vista mostrada fue el mensaje de `PROBLEMA_DE_COMUNICACION` |
 | **Postconditions** | El estudiante ve sus comedores o el motivo por el que no están disponibles, sin excepciones técnicas. Si están disponibles, siempre se muestran los 5 días, de Lunes a Viernes, sin importar qué día de la semana sea hoy. Ante `PROBLEMA_DE_COMUNICACION`, se ofrece `reintentar` |
-| **Failure outcomes** | Si `ConsultaAsignaciones` devuelve `PROBLEMA_DE_COMUNICACION` o no responde, la presentación usa ese mismo estado, muestra su mensaje y ofrece reintentar. No se modifica ningún dato |
+| **Failure outcomes** | Si `ConsultaAsignaciones` devuelve `PROBLEMA_DE_COMUNICACION` o no responde, la presentación usa ese mismo estado, muestra su mensaje y ofrece reintentar. Si el identificador recibido no es un entero positivo, la frontera web responde con ese estado sin invocar al backend. No se modifica ningún dato |
 | **Invariants and side effects** | Side effects: ninguno sobre datos persistidos. Invariant: nombres y días se muestran tal como llegan en `ResultadoConsulta`, sin transformarlos. `reintentar` solo lo dispara el estudiante (como define D1) |
 
 **Testable examples**
@@ -256,6 +258,7 @@ La plantilla pide un contrato. **3.1 es el principal**, porque es el punto únic
 | Aún sin asignaciones | `ConsultaAsignaciones` devuelve `NO_ASIGNADOS_AUN` | `mostrar(456)` | Mensaje de que aún no se ha brindado el subsidio alimentario |
 | Consulta con problema | `ConsultaAsignaciones` devuelve `PROBLEMA_DE_COMUNICACION` | `mostrar(123)` | Mensaje de problema de comunicación y opción de reintentar |
 | Consulta sin respuesta | `ConsultaAsignaciones` no responde | `mostrar(123)` | Mismo resultado que el caso anterior |
+| Identificador inválido | El identificador recibido no es un entero positivo | `mostrar("abc")` | `PROBLEMA_DE_COMUNICACION` sin invocar al backend |
 | Reintento exitoso | Se mostró el problema de comunicación y luego los datos vuelven a estar accesibles | `reintentar(123)` | Se repite la consulta y se muestran los 5 comedores |
 
 ---
@@ -268,7 +271,7 @@ La plantilla pide un contrato. **3.1 es el principal**, porque es el punto únic
 |---|---|
 | **Operation and purpose** | `buscarPeriodoVigente()`: obtener el periodo de asignación cuyo rango contiene la fecha actual del servidor, con `fecha_inicio` y `fecha_fin` incluidas |
 | **Input (parameters and types)** | Ninguno |
-| **Output (successful result and data structure)** | `PeriodoAsignacion` (`inicio`, `fin`) del periodo que contiene la fecha actual, o ausencia de periodo si ninguno la contiene (multiplicidad `0..1` de D1). `inicio` es el día en que se empieza a asignar y `fin` el fin del servicio contratado |
+| **Output (successful result and data structure)** | `PeriodoAsignacion` (`idPeriodo`, `inicio`, `fin`) del periodo que contiene la fecha actual, o ausencia de periodo si ninguno la contiene (multiplicidad `0..1` de D1). `inicio` es el día en que se empieza a asignar y `fin` el fin del servicio contratado |
 | **Preconditions** | Ninguna. Los periodos se crean de antemano con sus fechas conocidas (2.2) |
 | **Postconditions** | Si devuelve un periodo, `inicio` es menor o igual que la fecha actual y esta es menor o igual que `fin`. La ausencia significa que la fecha actual no está contenida en ningún periodo (es anterior al primero, posterior al último o queda entre dos). No se modifica ningún dato |
 | **Failure outcomes** | Si falla el acceso al almacenamiento, el fallo se propaga a `ConsultaAsignaciones`, que lo convierte en `PROBLEMA_DE_COMUNICACION`. No se modifica ningún dato |
@@ -294,7 +297,7 @@ La plantilla pide un contrato. **3.1 es el principal**, porque es el punto únic
 | Element | Specification |
 |---|---|
 | **Operation and purpose** | `buscarComedoresAsignados(idEstudiante, periodo)`: recuperar los comedores asignados por día a un estudiante en el periodo dado |
-| **Input (parameters and types)** | `idEstudiante` (`IdEstudiante`): no nulo. `periodo` (`PeriodoAsignacion`): el periodo vigente devuelto por `buscarPeriodoVigente`, no nulo. El almacenamiento lo identifica por su `inicio` y `fin`, únicos porque los periodos no se solapan (2.2 y 2.4), así que el contrato no necesita un identificador |
+| **Input (parameters and types)** | `idEstudiante` (`IdEstudiante`): no nulo. `periodo` (`PeriodoAsignacion`): el periodo vigente devuelto por `buscarPeriodoVigente`, no nulo. El almacenamiento lo identifica por su `idPeriodo` |
 | **Output (successful result and data structure)** | Lista de `ComedorAsignado` (`dia`, `nombreComedor`). Cada elemento reúne la asignación con el nombre del comedor, que es único. Tiene 5 elementos (Lunes a Viernes) o ninguno |
 | **Preconditions** | `idEstudiante` y `periodo` no son nulos |
 | **Postconditions** | Devuelve los 5 elementos si el estudiante tiene asignaciones en el periodo, o una lista vacía si no tiene. Refleja el estado actual, incluido cualquier cambio atípico. No se modifica ningún dato. Si hubiera entre 1 y 4, el comportamiento no está definido: OQ-5 |
@@ -317,16 +320,16 @@ La plantilla pide un contrato. **3.1 es el principal**, porque es el punto únic
 |---|---|
 | Every participant in a sequence diagram is an actor, a component, a class or an external system from Deliverable 1 | Yes. Estudiante beneficiario es el actor. Presentación de Asignaciones, Consulta de Asignaciones y Registro de Asignaciones son componentes de D1 (2.2). `CatalogoMensajes` es una clase de D1 (3.3) que pertenece a Presentación de Asignaciones. Cálculo de Asignaciones no participa en la secuencia: solo aparece en 2.3 como productor de datos |
 | Every message corresponds to a capability, operation or contract | Yes. Cada mensaje está mapeado en la tabla 1.1 a una operación de D1. `ver comedores asignados` es la acción del estudiante que ejecuta `PresentacionAsignaciones.mostrar`. `reintentar` tiene su contrato en 3.2 |
-| Every entity or document type is reflected in the class diagrams, or the reason it is not is stated | ASIGNACION (unida al nombre de COMEDOR) corresponde a `ComedorAsignado`, que es una proyección de lectura (`dia`, `nombreComedor`); por eso no lleva los identificadores internos. PERIODO_ASIGNACION corresponde a `PeriodoAsignacion` (`inicio`, `fin`). ESTUDIANTE_BENEFICIARIO no tiene clase: REQ-10 solo maneja `IdEstudiante` y la entidad sirve a REQ-01 y a la integridad de ASIGNACION. COMEDOR no tiene clase propia: su nombre viaja en `ComedorAsignado` y su capacidad se diseña con REQ-01. USUARIO no tiene clase: ninguna operación de REQ-10 lo usa y su relación con el estudiante queda para el mecanismo de autenticación (OQ-4) |
-| Every persisted information element has exactly one authoritative owner | Yes (2.3). Registro de Asignaciones es el dueño de todo lo persistido (el de usuarios, de forma provisional: sección 4, punto 3); la fuente externa de los beneficiarios y quién carga los datos quedan en OQ-3 |
+| Every entity or document type is reflected in the class diagrams, or the reason it is not is stated | ASIGNACION (unida al nombre de COMEDOR) corresponde a `ComedorAsignado`, que es una proyección de lectura (`dia`, `nombreComedor`); por eso no lleva los identificadores internos. PERIODO_ASIGNACION corresponde a `PeriodoAsignacion` (`idPeriodo`, `inicio`, `fin`). ESTUDIANTE_BENEFICIARIO no tiene clase: REQ-10 solo maneja `IdEstudiante` y la entidad sirve a REQ-01 y a la integridad de ASIGNACION. COMEDOR no tiene clase propia: su nombre viaja en `ComedorAsignado` y su capacidad se diseña con REQ-01. USUARIO no tiene clase: ninguna operación de REQ-10 lo usa y su relación con el estudiante queda para el mecanismo de autenticación (OQ-4) |
+| Every persisted information element has exactly one authoritative owner | Yes (2.3). Registro de Asignaciones es el dueño de lo persistido de REQ-10 y REQ-01, y Registro de Cuentas el de usuarios; la fuente externa de los beneficiarios y quién carga los datos quedan en OQ-3 |
 | The contract agrees with the sequence diagram and with the data model (same behavior in all three views) | Yes para los cuatro resultados de UC-01, la precedencia periodo → asignaciones, el fallo en cualquiera de las dos búsquedas y el reintento. Lo no definido (OQ-1 a OQ-9) no se resuelve por suposición |
 
 **Changes made to Deliverable 1 because of this deliverable**
-> Ninguno aplicado. D1 es la versión aceptada y este documento se ajustó a él. Se detectaron cuatro puntos de alineación. Ninguno cambia clases, operaciones ni contratos de REQ-10:
+> D1 se revisó para alinearlo con la implementación (almacén externo, fronteras FFI/JSON y script PHP, `idPeriodo` y accesores en `PeriodoAsignacion` y `ComedorAsignado`, multiplicidades). Quedan cuatro puntos de alineación pendientes:
 >
 > 1. **Periodo semestral (decisión del equipo sobre la asignación única):** REQ-10 (restricción "los periodos de asignación vigentes cubren solo la semana en curso", AC-03 y flujo principal "para la semana") y D1 sección 1 (restricción equivalente) hablan de semana en curso. Con un periodo por semestre, el periodo vigente es el semestre y el estudiante ve las 5 asignaciones que rigen esa semana. D1 3.2 ya decía "igual para todas las semanas del semestre". Falta reformular esa restricción en REQ-10 y en D1.
 > 2. `guardarComedoresAsignados(idEstudiante, comedores)` no recibe el periodo, pero ASIGNACION guarda `id_periodo`. Conviene añadirlo a esa operación cuando se detalle REQ-01.
-> 3. D1 describe a Registro de Asignaciones como el que persiste asignaciones y periodo vigente. Este documento también le asigna la persistencia de comedores y estudiantes beneficiarios, que son insumos de REQ-01, y de usuarios (cuentas y rol de administrador). D1 no tiene un componente de cuentas ni de autenticación, así que conviene decidir cuando se detalle REQ-01 si esa persistencia queda en Registro de Asignaciones o en un componente nuevo.
+> 3. D1 describe a Registro de Asignaciones como el que persiste asignaciones y periodo vigente. Este documento también le asigna la persistencia de comedores y estudiantes beneficiarios, que son insumos de REQ-01, y de usuarios (cuentas y rol de administrador). La persistencia de usuarios corresponde a Registro de Cuentas (REQ-11), así que conviene retirarla de la descripción de Registro de Asignaciones cuando se detalle REQ-01.
 > 4. **Texto de `SIN_PERIODO_VIGENTE`:** D1 (3.3, `CatalogoMensajes`) y REQ-10 (flujo alternativo y AC-04) lo redactan como "actualmente no se están realizando asignaciones de comedores" o "no hay ningún periodo de asignación vigente", que es ambiguo. Este documento lo expresa como "la fecha actual está fuera del periodo del servicio de comedores para estudiantes beneficiarios". El texto puede cambiar después; conviene alinear esa redacción en D1 y REQ-10. No cambia el estado ni los contratos.
 
 ---
@@ -339,17 +342,19 @@ La plantilla pide un contrato. **3.1 es el principal**, porque es el punto únic
 >
 > **OQ-3.** ¿Quién crea los periodos y carga o actualiza comedores, estudiantes beneficiarios y usuarios, y cómo llegan esos datos al sistema? Las fuentes solo establecen que las entidades que administran los datos de los estudiantes son una dependencia (RFC, REQ-01).
 >
-> **OQ-4.** ¿Cómo se identifica al estudiante y cómo llega `idEstudiante` a la presentación, con el acceso restringido que pide el RFC? El contrato 3.1 asume que el identificador es de un estudiante beneficiario, porque el sistema no maneja a quienes no lo son, pero no se define cómo se garantiza. El modelo incluye USUARIO (`username`, `passkey`) y su relación con el estudiante propietario, pero no se define el mecanismo de autenticación, cómo se almacena y verifica la passkey, ni cómo se obtiene `idEstudiante` del usuario autenticado.
+> **OQ-4.** ¿Cómo se identifica al estudiante y cómo llega `idEstudiante` a la presentación, con el acceso restringido que pide el RFC? El contrato 3.1 asume que el identificador es de un estudiante beneficiario, porque el sistema no maneja a quienes no lo son, pero no se define cómo se garantiza. El modelo incluye USUARIO (`username`, `passkey`) y su relación con el estudiante propietario, pero no se define el mecanismo de autenticación, cómo se almacena y verifica la passkey, ni cómo se obtiene `idEstudiante` del usuario autenticado. Hoy el inicio de sesión (REQ-11) crea una sesión en el servidor, pero la consulta de comedores no la usa y recibe el identificador por parámetro de URL; además, lo que entrega el inicio de sesión es `idUsuario`, que es distinto de `idEstudiante`.
 >
 > **OQ-5.** ¿Qué hacer si un estudiante tiene entre 1 y 4 asignaciones en un periodo? La escritura atómica busca evitarlo, pero el comportamiento de la lectura no está definido (D1 lo registra como "comedores parciales").
 >
 > **OQ-6.** ¿Qué mide exactamente el aforo (ocupación simultánea por franja horaria o asignaciones por día)? El RFC habla de ocupación por franja; REQ-01 solo habla de comedor lleno. Se resuelve en el diseño de REQ-01.
 >
-> **OQ-7.** El reintento lo dispara el estudiante (flujo de excepción de UC-01 y D1), pero el riesgo de REQ-10 menciona reintentar de forma periódica. Hay que alinear la mitigación de REQ-10 con el flujo de excepción.
+> **OQ-7.** Resuelta: REQ-10 ya alinea la mitigación del riesgo con el flujo de excepción; el reintento lo dispara el estudiante.
 >
 > **OQ-8.** La plantilla pide dos casos de uso. REQ-01 no tiene caso de uso (REQ-01, sección 4.3) y los demás requerimientos no tienen diseño todavía. No se inventó uno: el equipo debe decidir cuál segundo caso de uso usar (ver checklist).
 >
 > **OQ-9.** ¿Qué cardinalidad y reglas hay entre usuarios y estudiantes? Se supuso que un usuario es propietario de a lo sumo un estudiante beneficiario (`id_usuario` único). No está definido si un usuario podría ser propietario de varios, ni si una cuenta de administrador puede tener también un estudiante asociado.
+>
+> **OQ-10.** ¿Qué código de estado HTTP acompaña a cada estado en la frontera web? Hoy la implementación responde 200 para los cuatro estados que decide el backend, 400 si el identificador no es válido y 500 ante una excepción del puente.
 
 ---
 
@@ -357,7 +362,7 @@ La plantilla pide un contrato. **3.1 es el principal**, porque es el punto únic
 
 > Una IA revisó este borrador contra D1 y recomendó eliminar la marca `es_vigente` de PERIODO_ASIGNACION, porque duplicaba la información de `fecha_inicio` y `fecha_fin` y podía quedar desactualizada. Se aceptó: el periodo vigente se calcula con la fecha actual y la unicidad se garantiza evitando solapamientos entre periodos.
 >
-> La misma revisión recomendó agregar identificadores a `ComedorAsignado` y `PeriodoAsignacion` en D1. No se aceptó: son proyecciones de lectura y los identificadores son internos del almacenamiento, que D1 declara oculto. El nombre del comedor se hizo único para que la proyección no sea ambigua, y el periodo se identifica por su rango (`inicio`, `fin`), único porque los periodos no se solapan.
+> La misma revisión recomendó agregar identificadores a `ComedorAsignado` y `PeriodoAsignacion` en D1. No se aceptó: son proyecciones de lectura y los identificadores son internos del almacenamiento, que D1 declara oculto. El nombre del comedor se hizo único para que la proyección no sea ambigua, y el periodo se identifica por su rango (`inicio`, `fin`), único porque los periodos no se solapan. Esta decisión se revisó al alinear D1 con la implementación: `PeriodoAsignacion` incluye `idPeriodo` (ver sección 4).
 
 ---
 
