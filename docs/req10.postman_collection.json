@@ -1,0 +1,166 @@
+{
+  "info": {
+    "name": "Almuerzate - REQ-10 Ver comedores asignados",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Contrato de consulta_comedores.php (UC-01). GET con el parametro usuario (hoy se usa como id de estudiante). Sin autenticacion. Respuesta: { estado, comedoresAsignados: [{ dia, nombreComedor }] }. Estados: DISPONIBLE, NO_ASIGNADOS_AUN, SIN_PERIODO_VIGENTE, PROBLEMA_DE_COMUNICACION."
+  },
+  "item": [
+    {
+      "name": "1. AC-03 Principal - comedores disponibles",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/consulta_comedores.php?usuario={{idConAsignaciones}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "consulta_comedores.php"
+          ],
+          "query": [
+            {
+              "key": "usuario",
+              "value": "{{idConAsignaciones}}"
+            }
+          ]
+        },
+        "description": "Base con periodo vigente y estudiante con 5 asignaciones. Esperado: 200, DISPONIBLE, 5 elementos."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"estado DISPONIBLE\", () => pm.expect(pm.response.json().estado).to.eql(\"DISPONIBLE\"));",
+              "pm.test(\"5 comedores con dia y nombreComedor\", () => {",
+              "  const c = pm.response.json().comedoresAsignados;",
+              "  pm.expect(c).to.have.lengthOf(5);",
+              "  c.forEach(x => pm.expect(x).to.have.all.keys(\"dia\", \"nombreComedor\"));",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. AC-04 Rechazo - sin periodo vigente",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/consulta_comedores.php?usuario={{idConAsignaciones}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "consulta_comedores.php"
+          ],
+          "query": [
+            {
+              "key": "usuario",
+              "value": "{{idConAsignaciones}}"
+            }
+          ]
+        },
+        "description": "Ejecutar contra una base de pruebas donde la fecha actual no esta en ningun periodo. Esperado: 200, SIN_PERIODO_VIGENTE, lista vacia."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"estado SIN_PERIODO_VIGENTE\", () => pm.expect(pm.response.json().estado).to.eql(\"SIN_PERIODO_VIGENTE\"));",
+              "pm.test(\"lista vacia\", () => {",
+              "  const b = pm.response.json();",
+              "  pm.expect(b.comedoresAsignados || []).to.have.lengthOf(0);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Alternativo - aun sin asignaciones",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/consulta_comedores.php?usuario={{idSinAsignaciones}}",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "consulta_comedores.php"
+          ],
+          "query": [
+            {
+              "key": "usuario",
+              "value": "{{idSinAsignaciones}}"
+            }
+          ]
+        },
+        "description": "Periodo vigente y estudiante sin asignaciones. Esperado: 200, NO_ASIGNADOS_AUN, lista vacia."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"estado NO_ASIGNADOS_AUN\", () => pm.expect(pm.response.json().estado).to.eql(\"NO_ASIGNADOS_AUN\"));",
+              "pm.test(\"lista vacia\", () => {",
+              "  const b = pm.response.json();",
+              "  pm.expect(b.comedoresAsignados || []).to.have.lengthOf(0);",
+              "});"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Identificador invalido",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{baseUrl}}/consulta_comedores.php?usuario=abc",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "consulta_comedores.php"
+          ],
+          "query": [
+            {
+              "key": "usuario",
+              "value": "abc"
+            }
+          ]
+        },
+        "description": "Parametro que no es un entero positivo. Esperado: 400, PROBLEMA_DE_COMUNICACION, sin invocar al backend."
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"status 400\", () => pm.response.to.have.status(400));",
+              "pm.test(\"estado PROBLEMA_DE_COMUNICACION\", () => pm.expect(pm.response.json().estado).to.eql(\"PROBLEMA_DE_COMUNICACION\"));",
+              "pm.test(\"lista vacia\", () => {",
+              "  const b = pm.response.json();",
+              "  pm.expect(b.comedoresAsignados || []).to.have.lengthOf(0);",
+              "});"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
