@@ -23,7 +23,7 @@ Frontend alojado en: **http://34.68.135.148:6767
 |---|---|
 | Requerimiento elegido (REQ-10) | [`docs/requirements/REQ-10.md`](docs/requirements/REQ-10.md) |
 | Enunciados de todos los requerimientos | [`docs/requirements/Requirements.md`](docs/requirements/Requirements.md) |
-| Documentación de la interfaz | [`docs/api/<archivo>`](docs/api/) | PENDIENTE
+| Documentación de la interfaz - POSTMAN | [`docs/api/remoto.postman_environment.json`](docs/api/remoto.postman_environment.json)  [`docs/api/req10.postman_collection.json`](docs/api/req10.postman_collection.json) |
 
 ## Arquitectura
 
