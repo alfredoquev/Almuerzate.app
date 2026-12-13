@@ -15,7 +15,7 @@ Los estudiantes consultan sus comedores asignados desde una aplicación web.
 
 ## Demostración en línea
 
-Frontend alojado en: **http://34.68.135.148:6767
+Frontend alojado en: http://34.68.135.148:6767
 
 ## Requerimientos e interfaz
 
