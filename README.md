@@ -102,7 +102,7 @@ El equipo usó asistentes de IA. Todos los integrantes pueden explicar cualquier
 
 | Herramienta | Dónde se usó | Para qué |
 |---|---|---|
-| Claude (Anthropic) | Documentación (`docs/`): requerimientos, ADR y diseño; README y documentación de la interfaz | Revisar borradores contra los documentos de contexto del proyecto, señalar inconsistencias y proponer redacción. El equipo revisó y decidió sobre cada propuesta |
+| Claude (Anthropic) | Documentación (`docs/`): requerimientos, ADR y diseño; README y documentación de la interfaz | Revisar borradores contra los documentos de contexto del proyecto, señalar inconsistencias y proponer redacción. También se hizo los scripts para las bases de datos. El equipo revisó y decidió sobre cada propuesta |
 | Gemini Gems | Documentación: requerimientos y diseño | Primeras elicitaciones y resolución de dudas complejas |
 | Codex (OpenAI) | Desarrollo e implementación | Ayuda general con la programación y con la conexión entre las capas en C++, JavaScript y PHP |
 
